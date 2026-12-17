@@ -1,4 +1,5 @@
 // Kleine hulpfuncties: DOM, datums, schermonderdelen.
+import { EMOJI, EMOJI_RE, icon } from './icons.js';
 export const $ = (s, r = document) => r.querySelector(s);
 export function h(tag, attrs, ...kids) {
   const el = document.createElement(tag);
@@ -9,7 +10,16 @@ export function h(tag, attrs, ...kids) {
     else if (['value', 'checked', 'disabled', 'selected', 'hidden', 'readOnly'].includes(k)) el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
-  const add = k => { if (k == null || k === false) return; if (Array.isArray(k)) k.forEach(add); else el.append(k.nodeType ? k : document.createTextNode(String(k))); };
+  const add = k => {
+    if (k == null || k === false) return;
+    if (Array.isArray(k)) return k.forEach(add);
+    if (k.nodeType) return el.append(k);
+    const str = String(k); EMOJI_RE.lastIndex = 0;
+    if (!EMOJI_RE.test(str)) return el.append(document.createTextNode(str));
+    let last = 0; EMOJI_RE.lastIndex = 0; let m;
+    while ((m = EMOJI_RE.exec(str))) { if (m.index > last) el.append(str.slice(last, m.index)); el.append(icon(EMOJI[m[1]])); last = m.index + m[0].length; }
+    if (last < str.length) el.append(str.slice(last));
+  };
   kids.forEach(add);
   return el;
 }

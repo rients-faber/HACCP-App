@@ -1,6 +1,7 @@
 // Gedeelde schermonderdelen: foto's, meetvenster, afwijkingen, taakregels.
 import { S, save, saveFile, getFile, deleteFile } from './db.js';
 import * as M from './model.js';
+import { icon } from './icons.js';
 import { h, uid, fld, inp, sel, badge, callout, tempInput, openSheet, confirmDlg, toast, resizeImage, fmtDT, fmtDate, fmtTime, fmtTemp, parseNum, toLocalInput, fromLocalInput, today } from './util.js';
 
 export const refresh = () => window.dispatchEvent(new Event('app:refresh'));
@@ -13,7 +14,7 @@ export function thumb(id) {
 }
 export function fileChip(id) {
   const a = h('a', { class: 'chip file', href: '#', target: '_blank' }, '📄 …');
-  getFile(id).then(f => { if (!f) return; a.textContent = '📄 ' + (f.name || 'document'); a.href = URL.createObjectURL(f.blob); a.download = f.name || ''; });
+  getFile(id).then(f => { if (!f) return; a.replaceChildren(icon('file'), ' ' + (f.name || 'document')); a.href = URL.createObjectURL(f.blob); a.download = f.name || ''; });
   return a;
 }
 export const gallery = ids => (ids && ids.length) ? h('div', { class: 'thumbs' }, ids.map(id => thumb(id))) : null;
