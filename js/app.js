@@ -34,7 +34,7 @@ async function render() {
 }
 function drawNav(active) {
   const od = M.openDeviations().filter(d => !d.ex).length;
-  $('#side').replaceChildren(h('div', { class: 'brand' }, h('img', { src: 'icons/icon.svg', alt: '' }), h('span', {}, 'HACCP-logboek')),
+  $('#side').replaceChildren(h('div', { class: 'brand' }, h('img', { src: 'icons/icon-192.png', alt: '' }), h('span', {}, 'HACCP-logboek')),
     ...NAV.map(([id, label, ic]) => h('a', { href: '#/' + id, class: id === active ? 'on' : '' }, h('span', { class: 'ic' }, ic), label)),
     h('a', { href: '#/afwijkingen', class: 'sub' + (active === 'afwijkingen' ? ' on' : '') }, h('span', { class: 'ic' }, '⚠️'), 'Afwijkingen', od ? h('span', { class: 'cnt' }, od) : null),
     h('a', { href: '#/bronnen', class: 'sub' + (active === 'bronnen' ? ' on' : '') }, h('span', { class: 'ic' }, '📚'), 'Regels en bronnen'));
