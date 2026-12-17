@@ -115,3 +115,9 @@ body[data-route=setup] #tabbar,body[data-route=setup] #side{display:none!importa
 body[data-route=setup] #app{padding-bottom:calc(30px + var(--safe-b))}
 /* Menubalk onderaan: labels passen naast elkaar */
 #tabbar a,#tabbar button{font-size:.66rem;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Eigen iconen */
+.svg-ico{width:1.2em;height:1.2em;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.ic .svg-ico{width:1em;height:1em;vertical-align:-.12em}
+.cart-btn .svg-ico{width:1.1em;height:1.1em}
+.btn .svg-ico{margin-right:2px}
+#tabbar .ic .svg-ico{stroke-width:1.8}
