@@ -121,3 +121,4 @@ body[data-route=setup] #app{padding-bottom:calc(30px + var(--safe-b))}
 .cart-btn .svg-ico{width:1.1em;height:1.1em}
 .btn .svg-ico{margin-right:2px}
 #tabbar .ic .svg-ico{stroke-width:1.8}
+.card.job.done{background:#f3faf5;border-color:#a6d6b5}.card.job>.btn.big{margin-top:14px}

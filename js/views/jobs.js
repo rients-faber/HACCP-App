@@ -70,22 +70,31 @@ function detail(id) {
   const mt = M.recs().filter(r => r.type === 'temp' && r.jobId === j.id).sort((a, b) => a.at.localeCompare(b.at));
   if (mt.length) page.append(h('section', { class: 'card' }, h('h2', {}, 'Metingen in deze klus'), mt.map(r => h('div', { class: 'line' }, h('span', {}, `${fmtTime(r.at)} ${r.equipmentName}`), h('span', {}, `${M.fmtTemp ? '' : ''}${String(r.value).replace('.', ',')} °C `, badge(r.status === 'ok' ? 'in orde' : 'afwijking', r.status === 'ok' ? 'ok' : 'bad'))))));
   // Afronden
-  const left = [];
-  for (const m of phasesOf(j).map(x => x[0])) for (const t of M.jobTasks(j, m)) { const r = M.taskRecord(t.id, ctx); if (!r) left.push(M.taskTitle(t)); }
-  for (const e of M.jobTempEquipment(j)) if (M.tempStatus(e).state !== 'ok') left.push('Temperatuur: ' + e.name);
-  const od = S.deviations.filter(d => d.jobId === j.id && d.status === 'open');
+  const left = openItems(j); const od = S.deviations.filter(d => d.jobId === j.id && d.status === 'open');
   page.append(h('section', { class: 'card' },
-    j.closedAt ? h('div', {}, h('p', {}, 'Deze klus is afgerond.'), h('button', { class: 'btn small', onclick: async () => { delete j.closedAt; await save('jobs', j); refresh(); } }, 'Heropenen')) :
+    j.closedAt ? h('div', {}, h('p', {}, 'Deze klus is afgerond en bewaard. Je vindt hem terug bij Klussen › Eerdere klussen en in het Overzicht.'), h('button', { class: 'btn small', onclick: () => reopenJob(j) }, 'Heropenen')) :
       h('div', {}, left.length ? callout('warn', h('b', {}, `${left.length} punt(en) nog niet afgevinkt. `), 'Bij afronden blijven ze als “niet uitgevoerd” staan; ze tellen nooit als in orde.') : null,
         od.length ? callout('bad', `${od.length} afwijking(en) bij deze klus staan nog open.`) : null,
-        h('button', { class: 'btn primary big', onclick: async () => {
-          if (left.length && !(await confirmDlg('Er zijn nog niet-afgevinkte punten:\n• ' + left.slice(0, 8).join('\n• ') + (left.length > 8 ? `\n… en ${left.length - 8} meer` : '') + '\n\nJe kunt de klus toch afronden. Deze punten blijven als niet uitgevoerd gemarkeerd.', { ok: 'Toch afronden', title: 'Klus afronden?' }))) return;
-          j.closedAt = new Date().toISOString(); await save('jobs', j); refresh(); toast('Klus afgerond');
-        } }, 'Klus afronden')),
+        h('button', { class: 'btn primary big', onclick: () => finishJob(j) }, '✓ Klus afronden')),
     h('div', { class: 'row-btns' }, h('button', { class: 'btn small danger', onclick: async () => { if (await confirmDlg('Deze klus verwijderen? Gemaakte registraties blijven bewaard (zonder klus). Liever annuleren?', { ok: 'Verwijderen', danger: true })) { await remove('jobs', j.id); location.hash = '#/klussen'; } } }, 'Verwijderen'), !j.closedAt ? h('button', { class: 'btn small', onclick: async () => { j.cancelled = !j.cancelled; await save('jobs', j); refresh(); } }, j.cancelled ? 'Annulering ongedaan maken' : 'Klus annuleren') : null)));
   return page;
 }
 
+// Punten van een klus die nog niet zijn afgevinkt (voor de waarschuwing bij afronden)
+export function openItems(j) {
+  const ctx = { jobId: j.id }; const left = [];
+  for (const m of phasesOf(j).map(x => x[0])) for (const t of M.jobTasks(j, m)) { if (!M.taskRecord(t.id, ctx)) left.push(M.taskTitle(t)); }
+  for (const e of M.jobTempEquipment(j)) if (!M.recs().some(r => r.type === 'temp' && r.equipmentId === e.id && r.jobId === j.id)) left.push('Temperatuur: ' + e.name);
+  return left;
+}
+// Klus afronden: alles blijft bewaard; niet-afgevinkte punten blijven "niet uitgevoerd"
+export async function finishJob(j) {
+  const left = openItems(j); const od = S.deviations.filter(d => d.jobId === j.id && d.status === 'open');
+  const msg = (left.length ? 'Nog niet afgevinkt:\n• ' + left.slice(0, 8).join('\n• ') + (left.length > 8 ? `\n… en ${left.length - 8} meer` : '') + '\nDeze blijven als “niet uitgevoerd” staan.\n\n' : '') + (od.length ? `${od.length} afwijking(en) bij deze klus staan nog open en blijven open tot je ze afsluit.\n\n` : '') + 'De klus en alle registraties worden bewaard.';
+  if (!(await confirmDlg(msg, { ok: left.length ? 'Toch afronden' : 'Ja, afronden', title: 'Klus afronden?' }))) return;
+  j.closedAt = new Date().toISOString(); await save('jobs', j); refresh(); toast('Klus afgerond en bewaard', 'ok');
+}
+export async function reopenJob(j) { delete j.closedAt; await save('jobs', j); refresh(); }
 const phasesOf = j => { const c = j.carts || []; const ph = [['voor', 'Vooraf'], ['tijdens', 'Tijdens'], ['na', 'Na afloop']]; if (c.includes('ijs') && c.includes('hotdog')) ph.splice(2, 0, ['omschakel', 'Omschakelen']); return ph; };
 // De checklist van een klus: één lijst, één tik per regel. Wordt ook op het scherm Vandaag getoond.
 export function jobChecklist(j) {
