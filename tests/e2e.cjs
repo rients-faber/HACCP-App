@@ -34,28 +34,33 @@ const check = (c, m) => log(!!c, m);
   check(!/VOORBEELD/.test(t), 'Leeg begonnen: geen voorbeeldgegevens');
 
   // --- Klus met koffie + ijs ---
-  await click('Nieuwe klus');
+  await go('#/klussen'); await click('Nieuwe klus');
   await page.locator('.sheet input').first().fill('Zomermarkt'); await page.locator('.cart-btn', { hasText: 'Koffiekar' }).click(); await page.locator('.cart-btn', { hasText: 'IJskar' }).click();
   await sheetClick('Klus aanmaken'); await page.waitForTimeout(400);
   t = await text(); check(/Zomermarkt/.test(t) && /Vooraf/.test(t) && /Na afloop/.test(t), 'Klus koffie+ijs aangemaakt met drie fasen');
   check(/ijsbuis en steekijsschepje in de afwasmachine/.test(t), 'Standaardtaak "na iedere ijsklus: afwasmachine" aanwezig');
-  // tijdens klus: vriezer in kar temperatuur in orde
-  await page.locator('.trow', { hasText: 'Vriezer in de ijskar' }).getByRole('button', { name: 'Meten' }).click(); await page.waitForTimeout(200);
-  await page.locator('.sheet .temp-in').fill('-20,5'); await page.waitForTimeout(100);
-  check(/binnen de grens/.test(await page.locator('.sheet').last().innerText()), 'Temperatuur -20,5 °C: binnen de grens');
-  await sheetClick('Opslaan'); await page.waitForTimeout(400);
-  t = await text(); check(/-20,5 °C/.test(t.replace('−', '-')) || /-20,5/.test(t), 'Meting in klus opgeslagen en getoond');
-  // afwasmachine-taak afvinken
-  const wash = page.locator('.trow', { hasText: 'afwasmachine' });
-  check(await wash.getByRole('button', { name: /In orde/ }).count() === 1, 'Afwas-taak staat open (niet automatisch goed)');
-  await wash.getByRole('button', { name: /In orde/ }).click(); await page.waitForTimeout(300);
-  check(/In orde/.test(await page.locator('.trow', { hasText: 'afwasmachine' }).innerText()) && !/✓ In orde/.test(await page.locator('.trow', { hasText: 'afwasmachine' }).innerText()), 'Afwas-taak afgevinkt na ijsklus');
+  // tijdens klus: vriezer in kar inline meten (typ getal, tik op ✓)
+  const vr = page.locator('.crow', { hasText: 'Vriezer in de ijskar' });
+  await vr.locator('.temp-in').fill('-20,5'); await vr.getByRole('button', { name: 'Meting opslaan' }).click(); await page.waitForTimeout(500);
+  check(/-20,5 °C/.test((await page.locator('.crow', { hasText: 'Vriezer in de ijskar' }).innerText()).replace('−', '-')), 'Inline meting -20,5 °C direct in de lijst opgeslagen (geen extra venster)');
+  // afwasmachine-taak: één tik
+  const wash = () => page.locator('.crow', { hasText: 'afwasmachine' });
+  check(await wash().locator('.cbox.ok').count() === 0, 'Afwas-taak staat open (niet automatisch goed)');
+  await wash().locator('.cbox').click(); await page.waitForTimeout(300);
+  check(await wash().locator('.cbox.ok').count() === 1 && (await wash().locator('.cbox').getAttribute('aria-pressed')) === 'true', 'Afwas-taak met één tik afgevinkt');
+  await wash().locator('.cbox').click(); await page.waitForTimeout(300);
+  check(await wash().locator('.cbox.ok').count() === 0, 'Nog een tik zet hem terug op open (ongedaan maken)');
+  await wash().locator('.cbox').click(); await page.waitForTimeout(300);
+  // alles-knop
+  await page.locator('.phase-head', { hasText: 'Vooraf' }).getByRole('button', { name: /Alles/ }).click(); await page.waitForTimeout(400);
+  check(await page.locator('.crow .cbox.ok').count() >= 5, 'Knop "Alles" vinkt een hele fase af');
   // overslaan telt niet als goed
-  const first = page.locator('.trow', { hasText: 'Kar en werkbladen zijn schoon' });
-  await first.getByRole('button', { name: 'Sla over' }).click(); await sheetClick('Opslaan');
+  const first = page.locator('.crow', { hasText: 'Handen wassen kan' });
+  await first.locator('.cbox').click(); await page.waitForTimeout(300); // was door 'Alles' afgevinkt: weer open
+  await first.locator('.more').click(); await page.locator('.menu-item', { hasText: 'Overslaan' }).click(); await sheetClick('Opslaan');
   check(/Reden|verplicht|waarom/i.test(await page.locator('.sheet').last().innerText().catch(() => '')), 'Overslaan zonder reden wordt geweigerd');
   await page.locator('.sheet textarea').fill('Geen tijd gehad'); await sheetClick('Opslaan'); await page.waitForTimeout(300);
-  check(/Overgeslagen/.test(await page.locator('.trow', { hasText: 'Kar en werkbladen zijn schoon' }).innerText()), 'Overgeslagen controle staat als "Overgeslagen", niet als in orde');
+  check(/Overgeslagen/.test(await page.locator('.crow', { hasText: 'Handen wassen kan' }).innerText()) && await page.locator('.crow', { hasText: 'Handen wassen kan' }).locator('.cbox.ok').count() === 0, 'Overgeslagen controle staat als "Overgeslagen", niet als in orde');
 
   // --- Hotdogklus + omschakeling ---
   await go('#/klussen'); await click('Nieuwe klus');
@@ -70,12 +75,15 @@ const check = (c, m) => log(!!c, m);
   t = await text(); check(/Omschakelen/.test(t) && /Omschakelschoonmaak/.test(t), 'Omschakelfase met omschakelschoonmaak in de klus');
   check(/Om 13:00 kar leeg/.test(t) || /13:00/.test(t), 'Omschakeling (hoe/wanneer) vastgelegd');
 
+  // --- Eén tik een klus starten ---
+  await go('#/vandaag'); t = await text(); check(/Andere klus/.test(t) && /Details/.test(t), 'Vandaag toont de klussen met lijst en snelstart');
   // --- Temperatuur: afwijking ---
-  await go('#/temperatuur'); await click('Meten', { nth: 0 });
+  await go('#/vandaag'); const th1 = page.locator('.crow.temp', { hasText: 'Vriezer thuis 1' });
+  check(await th1.locator('.temp-in').inputValue() === '-', 'Vriezerveld is voorgevuld met een min-teken');
+  await th1.locator('.temp-in').fill('-19'); await th1.getByRole('button', { name: 'Meting opslaan' }).click(); await page.waitForTimeout(500);
+  await go('#/temperatuur'); t = await text(); check(/-19,0 °C/.test(t), 'Thuisvriezer -19 °C vanaf Vandaag in één stap opgeslagen');
+  await click('Meten', { nth: 0 });
   await page.locator('.sheet select').first().selectOption({ label: 'Vriezer thuis 1' });
-  await page.locator('.sheet .temp-in').fill('-19'); await sheetClick('Opslaan'); await page.waitForTimeout(400);
-  t = await text(); check(/-19,0 °C/.test(t), 'Thuisvriezer -19 °C binnen grens opgeslagen');
-  await click('Meten', { nth: 0 }); await page.locator('.sheet select').first().selectOption({ label: 'Vriezer thuis 1' });
   await page.locator('.sheet .temp-in').fill('-10'); check(/BUITEN de grens/.test(await page.locator('.sheet').last().innerText()), 'Live melding: buiten de grens'); await sheetClick('Opslaan'); await page.waitForTimeout(500);
   const dev = await page.locator('.sheet').last().innerText(); check(/Veiligheid onduidelijk/.test(dev) && /Hoe lang duurde/.test(dev), 'Afwijkingsvenster opent met veiligheidswaarschuwing en duur-veld');
   await page.locator('.sheet input[placeholder*="deur open"]').fill('Deur open gelaten'); await page.locator('.sheet textarea').nth(1).fill('Deur dicht, producten apart gezet');
@@ -96,7 +104,7 @@ const check = (c, m) => log(!!c, m);
   // --- Vriezer uit/aan ---
   await go('#/apparatuur'); const f2 = page.locator('.eq', { hasText: 'Vriezer thuis 2' });
   check(/Leeg en uitgeschakeld/.test(await f2.innerText()), 'Thuis 2 start leeg en uitgeschakeld');
-  await go('#/vandaag'); t = await text(); check(/Niet van toepassing \(/.test(t) && /Vriezer thuis 2/.test(t), 'Uitgeschakelde vriezer staat als "niet van toepassing"');
+  await go('#/vandaag'); await page.locator('summary', { hasText: 'Niet van toepassing' }).click(); t = await text(); check(/Niet van toepassing \(/.test(t) && /Vriezer thuis 2/.test(t), 'Uitgeschakelde vriezer staat als "niet van toepassing"');
   await go('#/apparatuur'); await page.locator('.eq', { hasText: 'Vriezer thuis 2' }).getByRole('button', { name: 'In gebruik met producten' }).click(); await sheetClick('Weer in gebruik');
   await go('#/vandaag'); t = await text(); check(/Meten na weer in gebruik nemen/.test(t), 'Weer in gebruik: meting wordt gevraagd');
   await go('#/apparatuur'); await page.locator('.eq', { hasText: 'Vriezer thuis 2' }).getByRole('button', { name: 'Leeg en uitgeschakeld' }).click(); await sheetClick('Ja, leeg en uit');
@@ -144,9 +152,9 @@ const check = (c, m) => log(!!c, m);
   await go('#/vandaag'); await page.waitForFunction(() => navigator.serviceWorker.ready.then(r => !!r.active)); await page.reload(); await page.waitForTimeout(800);
   await ctx.setOffline(true); await page.reload(); await page.waitForTimeout(1000);
   t = await text(); check(/Vandaag/.test(t) && /Zomermarkt|Klussen vandaag/.test(t), 'App opent zonder internet');
-  await page.locator('.jobcard', { hasText: 'Zomermarkt' }).first().click(); await page.waitForTimeout(400);
-  await page.locator('.trow', { hasText: 'Producten zijn beschermd' }).getByRole('button', { name: /In orde/ }).click(); await page.waitForTimeout(400);
-  check(/In orde/.test(await page.locator('.trow', { hasText: 'Producten zijn beschermd' }).innerText()) && !/✓ In orde/.test(await page.locator('.trow', { hasText: 'Producten zijn beschermd' }).innerText()), 'Controle vastgelegd zonder internet');
+  await page.locator('section.job', { hasText: 'Zomermarkt' }).getByRole('link', { name: /Details/ }).click(); await page.waitForTimeout(400);
+  await page.locator('.crow', { hasText: 'Werkbladen gereinigd' }).locator('.cbox').click(); await page.waitForTimeout(400);
+  check(await page.locator('.crow', { hasText: 'Werkbladen gereinigd' }).locator('.cbox.ok').count() === 1, 'Controle vastgelegd zonder internet');
   await ctx.setOffline(false);
 
   // --- Voorbeeldgegevens-schakelaar in Instellingen / klus afronden ---
