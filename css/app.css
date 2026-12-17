@@ -110,3 +110,8 @@ details{margin:8px 0}summary{cursor:pointer;min-height:44px;display:flex;align-i
 .job-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.job-head h2{margin-bottom:.1em}
 .attn-item.compact{padding:8px 12px;min-height:44px;margin:5px 0}.attn-item.compact .grow{flex:1}
 @media(max-width:520px){.crow{flex-wrap:wrap}.temp-quick{width:100%;justify-content:flex-end;padding-left:60px}}
+/* Installatiehulp: volledig scherm zonder menu's */
+body[data-route=setup] #tabbar,body[data-route=setup] #side{display:none!important}
+body[data-route=setup] #app{padding-bottom:calc(30px + var(--safe-b))}
+/* Menubalk onderaan: labels passen naast elkaar */
+#tabbar a,#tabbar button{font-size:.66rem;padding:0 2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
