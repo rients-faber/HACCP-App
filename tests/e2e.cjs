@@ -158,7 +158,15 @@ const check = (c, m) => log(!!c, m);
   await ctx.setOffline(false);
 
   // --- Voorbeeldgegevens-schakelaar in Instellingen / klus afronden ---
-  await go('#/klussen'); await page.locator('.jobcard', { hasText: 'Zomermarkt' }).first().click(); await page.waitForTimeout(300); await click('Klus afronden'); check(/niet-afgevinkte punten/.test(await page.locator('.sheet').last().innerText()), 'Afronden met open punten waarschuwt'); await sheetClick('Annuleren');
+  await go('#/vandaag'); const zm = () => page.locator('section.job', { hasText: 'Zomermarkt' });
+  await zm().getByRole('button', { name: /Klus afronden/ }).click(); await page.waitForTimeout(200);
+  check(/Nog niet afgevinkt/.test(await page.locator('.sheet').last().innerText()), 'Afronden met open punten waarschuwt'); await sheetClick('Annuleren');
+  await zm().getByRole('button', { name: /Klus afronden/ }).click(); await sheetClick('Toch afronden'); await page.waitForTimeout(400);
+  check(/Afgerond om/.test(await zm().innerText()), 'Klus afronden vanaf Vandaag: staat als afgerond');
+  await page.reload(); await page.waitForTimeout(700); await go('#/klussen'); t = await text();
+  check(/Eerdere klussen[\s\S]*Zomermarkt/.test(t) && /Afgerond/.test(t), 'Afgeronde klus blijft bewaard (ook na herladen) bij Eerdere klussen');
+  await go('#/overzicht'); check(/Zomermarkt/.test(await text()), 'Afgeronde klus staat in het Overzicht');
+  await go('#/vandaag'); await zm().getByRole('button', { name: 'Heropenen' }).click(); await page.waitForTimeout(300); check(await zm().getByRole('button', { name: /Klus afronden/ }).count() === 1, 'Heropenen werkt');
 
   check(errors.length === 0, 'Geen JavaScript-fouten in de console' + (errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''));
   await page.screenshot({ path: '/tmp/claude-0/s/216843601505/scratchpad/shot-job.png', fullPage: false });

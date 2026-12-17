@@ -1,8 +1,8 @@
 import { S, save } from '../db.js';
 import * as M from '../model.js';
-import { h, uid, today, weekday, fmtDT, fmtDate, toast } from '../util.js';
+import { h, uid, today, weekday, fmtDT, fmtDate, fmtTime, toast } from '../util.js';
 import { measureSheet, taskRow, tempRow, deviationSheet, refresh } from '../ui.js';
-import { jobSheet, jobChecklist } from './jobs.js';
+import { jobSheet, jobChecklist, finishJob, reopenJob } from './jobs.js';
 
 const sec = (title, ...kids) => h('section', { class: 'card' }, h('h2', {}, title), ...kids);
 const dm = k => k.slice(8) + '-' + k.slice(5, 7);
@@ -27,7 +27,12 @@ export function render() {
     h('div', { class: 'quick-btns' }, starters.map(c => h('button', { class: 'btn primary big-tap', onclick: () => quickStart(c) }, `${c.icon} ${c.name} starten`)), h('button', { class: 'btn big-tap', onclick: () => jobSheet() }, '＋ Andere klus'))));
   for (const j of jobs) {
     const p = M.jobProgress(j);
-    root.append(h('section', { class: 'card job' }, h('div', { class: 'job-head' }, h('div', {}, h('h2', {}, j.name, j.ex ? h('span', { class: 'badge warn' }, 'VOORBEELD') : null), h('div', { class: 'small muted' }, `${p.ok} van ${p.total} in orde${j.closedAt ? ' · afgerond' : ''}`)), h('a', { class: 'btn small', href: '#/klussen/' + j.id }, 'Details ›')), jobChecklist(j)));
+    if (j.closedAt) { // afgeronde klus: ingeklapt, blijft bewaard
+      root.append(h('section', { class: 'card job done' }, h('div', { class: 'job-head' }, h('div', {}, h('h2', {}, '✓ ' + j.name, j.ex ? h('span', { class: 'badge warn' }, 'VOORBEELD') : null), h('div', { class: 'small muted' }, `Afgerond om ${fmtTime(j.closedAt)} · ${p.ok} van ${p.total} in orde · bewaard`)), h('div', { class: 'head-btns' }, h('a', { class: 'btn small', href: '#/klussen/' + j.id }, 'Bekijken'), h('button', { class: 'btn small', onclick: () => reopenJob(j) }, 'Heropenen')))));
+      continue;
+    }
+    root.append(h('section', { class: 'card job' }, h('div', { class: 'job-head' }, h('div', {}, h('h2', {}, j.name, j.ex ? h('span', { class: 'badge warn' }, 'VOORBEELD') : null), h('div', { class: 'small muted' }, `${p.ok} van ${p.total} in orde`)), h('a', { class: 'btn small', href: '#/klussen/' + j.id }, 'Details ›')), jobChecklist(j),
+      h('button', { class: 'btn primary big', onclick: () => finishJob(j) }, '✓ Klus afronden')));
   }
 
   // Aandachtspunten, compact
