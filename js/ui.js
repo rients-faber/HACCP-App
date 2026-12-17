@@ -1,7 +1,7 @@
 // Gedeelde schermonderdelen: foto's, meetvenster, afwijkingen, taakregels.
 import { S, save, saveFile, getFile, deleteFile } from './db.js';
 import * as M from './model.js';
-import { h, uid, fld, inp, sel, badge, callout, tempInput, openSheet, confirmDlg, toast, resizeImage, fmtDT, fmtDate, fmtTemp, parseNum, toLocalInput, fromLocalInput, today } from './util.js';
+import { h, uid, fld, inp, sel, badge, callout, tempInput, openSheet, confirmDlg, toast, resizeImage, fmtDT, fmtDate, fmtTime, fmtTemp, parseNum, toLocalInput, fromLocalInput, today } from './util.js';
 
 export const refresh = () => window.dispatchEvent(new Event('app:refresh'));
 
@@ -108,30 +108,8 @@ export function measureSheet({ equipmentId, jobId, deviationId, context, onSaved
         if (v < -80 || v > 300) { err.textContent = 'Deze temperatuur lijkt niet te kloppen. Controleer het getal.'; return; }
         if (!who.value) { err.textContent = 'Vul in wie heeft gemeten.'; return; }
         if (whatSel.value === 'anders' && !whatNote.value.trim()) { err.textContent = 'Vul een toelichting in bij “Anders”.'; return; }
-        const eq = eqOf(), pr = S.products.find(p => p.id === prodSel.value), l = M.limitsFor(eq, pr);
-        const status = M.evalTemp(v, l);
-        const rec = M.newRecord({
-          type: 'temp', equipmentId: eq.id, equipmentName: eq.name, cart: eq.cart, location: eq.location || '', productId: pr?.id || '', productName: pr?.name || '',
-          value: v, what: whatSel.value, whatNote: whatNote.value.trim(), method: th.value, by: who.value, note: note.value.trim(), at: fromLocalInput(when.value),
-          jobId: jobId || '', context: context || (jobId ? 'klus' : deviationId ? 'extra' : 'vast'), limitMax: l.max, limitMin: l.min, status,
-          caveat: tempNotes(eq, whatSel.value), ex: !!eq.ex, deviationId: deviationId || '',
-        });
-        if (!jobId && context !== 'extra' && !deviationId) {
-          // Een meting binnen een lopende klus vandaag hoort bij die klus
-          const j = M.jobsOn(today()).find(j => !j.closedAt && (j.carts || []).includes(eq.cart));
-          if (j && eq.temp?.onJob) { rec.jobId = j.id; rec.context = 'klus'; }
-        }
-        await save('records', rec); await rememberPerson(who.value, th.value);
-        let dev = null;
-        if (deviationId) { const d = S.deviations.find(x => x.id === deviationId); d.followUpIds = [...(d.followUpIds || []), rec.id]; await save('deviations', d); }
-        if (status === 'afwijking') {
-          dev = S.deviations.find(d => d.status === 'open' && d.equipmentId === eq.id && !d.ex && !deviationId) || null;
-          if (!dev) {
-            dev = { id: uid(), type: eq.kind === 'gamel' || eq.kind === 'rollen' ? DEVT[1] : eq.kind === 'vriezer' ? DEVT[0] : 'Ander probleem', at: rec.at, what: `${eq.name}: ${fmtTemp(v)} gemeten (${M.limitText(l)})`, equipmentId: eq.id, equipmentName: eq.name, jobId: rec.jobId, productIds: pr ? [pr.id] : [], recordId: rec.id, status: 'open', durationMin: null, durationUnknown: true, cause: '', action: '', handling: '', handlingNote: '', followUp: '', followUpIds: [], by: who.value, notes: '', photoIds: [], revisions: [], createdAt: new Date().toISOString(), ex: !!eq.ex };
-            await save('deviations', dev);
-          }
-          rec.deviationId = dev.id; await save('records', rec);
-        }
+        const eq = eqOf(), pr = S.products.find(p => p.id === prodSel.value);
+        const { rec, status, dev, l } = await saveTemperature({ eq, pr, v, what: whatSel.value, whatNote: whatNote.value.trim(), method: th.value, by: who.value, note: note.value.trim(), at: fromLocalInput(when.value), jobId, context, deviationId });
         close(); refresh();
         if (status === 'ok') toast(`In orde: ${fmtTemp(v)} (${M.limitText(l)})`, 'ok');
         else { toast('Buiten de grens – leg de afwijking vast', 'bad'); deviationSheet(dev.id); }
@@ -141,6 +119,44 @@ export function measureSheet({ equipmentId, jobId, deviationId, context, onSaved
   return open();
 }
 const DEVT = M.DEV_TYPES;
+
+// Slaat een temperatuurmeting op (en maakt zo nodig een open afwijking). Gebruikt door het meetvenster én de invoer in de lijst.
+export async function saveTemperature({ eq, pr, v, what, whatNote = '', method = '', by, note = '', at, jobId, context, deviationId }) {
+  const l = M.limitsFor(eq, pr); const status = M.evalTemp(v, l);
+  const rec = M.newRecord({
+    type: 'temp', equipmentId: eq.id, equipmentName: eq.name, cart: eq.cart, location: eq.location || '', productId: pr?.id || '', productName: pr?.name || '',
+    value: v, what, whatNote, method, by, note, at: at || new Date().toISOString(),
+    jobId: jobId || '', context: context || (jobId ? 'klus' : deviationId ? 'extra' : 'vast'), limitMax: l.max, limitMin: l.min, status,
+    caveat: tempNotes(eq, what), ex: !!eq.ex, deviationId: deviationId || '',
+  });
+  if (!jobId && context !== 'extra' && !deviationId) {
+    const j = M.jobsOn(today()).find(j => !j.closedAt && (j.carts || []).includes(eq.cart));
+    if (j && eq.temp?.onJob) { rec.jobId = j.id; rec.context = 'klus'; }
+  }
+  await save('records', rec); await rememberPerson(by, method);
+  let dev = null;
+  if (deviationId) { const d = S.deviations.find(x => x.id === deviationId); d.followUpIds = [...(d.followUpIds || []), rec.id]; await save('deviations', d); }
+  if (status === 'afwijking') {
+    dev = S.deviations.find(d => d.status === 'open' && d.equipmentId === eq.id && !d.ex && !deviationId) || null;
+    if (!dev) {
+      dev = { id: uid(), type: eq.kind === 'gamel' || eq.kind === 'rollen' ? DEVT[1] : eq.kind === 'vriezer' ? DEVT[0] : 'Ander probleem', at: rec.at, what: `${eq.name}: ${fmtTemp(v)} gemeten (${M.limitText(l)})`, equipmentId: eq.id, equipmentName: eq.name, jobId: rec.jobId, productIds: pr ? [pr.id] : [], recordId: rec.id, status: 'open', durationMin: null, durationUnknown: true, cause: '', action: '', handling: '', handlingNote: '', followUp: '', followUpIds: [], by, notes: '', photoIds: [], revisions: [], createdAt: new Date().toISOString(), ex: !!eq.ex };
+      await save('deviations', dev);
+    }
+    rec.deviationId = dev.id; await save('records', rec);
+  }
+  return { rec, status, dev, l };
+}
+// Meting direct vanuit een rij in de lijst: één veld, één tik.
+export async function quickMeasure(eq, v, ctx = {}) {
+  if (v == null) { toast('Vul een temperatuur in, bijvoorbeeld -18,5', 'bad'); return false; }
+  if (v < -80 || v > 300) { toast('Deze temperatuur lijkt niet te kloppen', 'bad'); return false; }
+  const s = S.settings; const by = s.lastPerson || s.owner || '';
+  const { status, dev, l } = await saveTemperature({ eq, v, what: eq.temp?.kind || 'ruimte', method: s.lastThermo || '', by, jobId: ctx.jobId, context: ctx.context });
+  refresh();
+  if (status === 'ok') toast(`In orde: ${fmtTemp(v)} (${M.limitText(l)})`, 'ok');
+  else { toast('Buiten de grens – leg de afwijking vast', 'bad'); deviationSheet(dev.id); }
+  return true;
+}
 
 // ----- Afwijking invullen / bijwerken -----
 export function deviationSheet(id, presets = {}) {
@@ -272,31 +288,51 @@ export function detailSheet(task, ctx = {}, status = 'ok', existing = null) {
       } }, 'Opslaan'));
   });
 }
-// Eén taakregel met snelle knoppen
-export function taskRow(task, rec, ctx, { showMoment = false, status = null } = {}) {
+// Eén regel in de lijst: één tik = afgevinkt (net als een kruisje in Excel). ⋯ voor "niet in orde", overslaan of details.
+export function taskRow(task, rec, ctx, { status = null } = {}) {
+  const st = rec && rec.status;
   const det = [task.method, task.product ? 'middel: ' + task.product : '', task.rinse ? 'naspoelen' : ''].filter(Boolean).join(' · ');
-  const done = rec && rec.status;
-  const cls = 'trow ' + (done ? rec.status : 'todo');
-  const left = h('div', { class: 'trow-main' },
-    h('div', { class: 'trow-title' }, M.taskTitle(task)),
-    det ? h('div', { class: 'small muted' }, det) : null,
-    status?.label && !done ? h('div', { class: 'small muted' }, status.label) : null,
-    done ? h('div', { class: 'small' }, statusBadge(rec), ` ${fmtDT(rec.at)} · ${rec.by || '?'}`, rec.revisions?.length ? ' · gecorrigeerd' : '', rec.reason ? ' · ' + rec.reason : '', rec.note ? ' · ' + rec.note : '') : null);
-  const btns = done
-    ? h('div', { class: 'trow-btns' }, h('button', { class: 'btn small', onclick: () => detailSheet(task, ctx, rec.status, rec) }, 'Wijzig'),
-        rec.status !== 'ok' ? h('button', { class: 'btn small primary', onclick: () => M.taskRecord && quickOk(task, ctx) }, '✓ Alsnog in orde') : null)
-    : h('div', { class: 'trow-btns' },
-        h('button', { class: 'btn ok', onclick: () => quickOk(task, ctx) }, '✓ In orde'),
-        h('button', { class: 'btn small', title: 'Niet in orde', onclick: () => detailSheet(task, ctx, 'nok') }, '✗'),
-        h('button', { class: 'btn small', title: 'Overslaan', onclick: () => detailSheet(task, ctx, 'skip') }, 'Sla over'),
-        task.kind === 'schoonmaak' ? h('button', { class: 'btn small', title: 'Met details en foto', onclick: () => detailSheet(task, ctx, 'ok') }, '＋') : null);
-  return h('div', { class: cls }, left, btns);
+  const toggleOk = async () => {
+    if (st === 'ok') { rec.revisions = [...(rec.revisions || []), { at: new Date().toISOString(), reason: 'Terug op open gezet', by: S.settings.lastPerson || '', before: { voided: false } }]; rec.voided = true; await save('records', rec); refresh(); }
+    else { await quickOk(task, ctx); }
+  };
+  const box = h('button', { class: 'cbox ' + (st || ''), type: 'button', 'aria-pressed': st === 'ok' ? 'true' : 'false', 'aria-label': (st === 'ok' ? 'Afgevinkt: ' : 'Afvinken: ') + M.taskTitle(task), onclick: e => { e.stopPropagation(); toggleOk(); } }, st === 'ok' ? '✓' : st === 'nok' ? '✗' : st === 'skip' ? '–' : '');
+  const more = h('button', { class: 'more', type: 'button', 'aria-label': 'Meer opties', onclick: e => { e.stopPropagation(); moreSheet(task, rec, ctx); } }, '⋯');
+  return h('div', { class: 'crow ' + (st || 'todo'), onclick: toggleOk }, box,
+    h('div', { class: 'crow-main' }, h('div', { class: 'crow-title' }, M.taskTitle(task)), det ? h('div', { class: 'small muted' }, det) : null,
+      st && st !== 'ok' ? h('div', { class: 'small' }, statusBadge(rec), rec.reason ? ' ' + rec.reason : '', rec.note ? ' ' + rec.note : '') : null,
+      st === 'ok' ? h('div', { class: 'small muted' }, `${fmtTime(rec.at)} · ${rec.by || '?'}${rec.revisions?.length ? ' · gecorrigeerd' : ''}${rec.note ? ' · ' + rec.note : ''}`) : (status?.label ? h('div', { class: 'small muted' }, status.label) : null)),
+    more);
 }
+function moreSheet(task, rec, ctx) {
+  openSheet(M.taskTitle(task), close => h('div', { class: 'menu-list' },
+    h('button', { class: 'menu-item', onclick: () => { close(); detailSheet(task, ctx, 'nok'); } }, h('span', { class: 'ic' }, '✗'), 'Niet in orde (afwijking melden)'),
+    h('button', { class: 'menu-item', onclick: () => { close(); detailSheet(task, ctx, 'skip'); } }, h('span', { class: 'ic' }, '–'), 'Overslaan (met reden)'),
+    h('button', { class: 'menu-item', onclick: () => { close(); detailSheet(task, ctx, 'ok'); } }, h('span', { class: 'ic' }, '📷'), 'Afvinken met details, opmerking of foto'),
+    rec ? h('button', { class: 'menu-item', onclick: () => { close(); detailSheet(task, ctx, rec.status, rec); } }, h('span', { class: 'ic' }, '✎'), 'Registratie corrigeren') : null));
+}
+// Temperatuurregel: typ het getal, tik op ✓. Binnen de grens = klaar; erbuiten = afwijking melden.
+export function tempRow(eq, ctx = {}) {
+  const st = M.tempStatus(eq);
+  const last = ctx.jobId ? M.lastOf(M.recs().filter(r => r.type === 'temp' && r.equipmentId === eq.id && r.jobId === ctx.jobId)) : st.last;
+  const lim = M.limitsFor(eq);
+  const ti = h('input', { type: 'text', inputmode: 'decimal', autocomplete: 'off', class: 'temp-in mini', 'aria-label': 'Temperatuur ' + eq.name, placeholder: lim.max != null && lim.max < 0 ? '-18' : '0', value: lim.max != null && lim.max < 0 ? '-' : '' });
+  const go = async () => { const v = parseNum(ti.value); if (await quickMeasure(eq, v, ctx)) ti.value = ''; };
+  ti.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+  const cls = last ? (last.status === 'ok' ? 'ok' : 'nok') : '';
+  const label = st.state === 'afwijking' ? st.label : (!last || (st.state === 'todo' && st.label)) ? (st.label || '') : '';
+  return h('div', { class: 'crow temp ' + (cls || 'todo') },
+    h('button', { class: 'cbox ' + cls, type: 'button', 'aria-label': 'Naar invoerveld', onclick: () => ti.focus() }, last ? (last.status === 'ok' ? '✓' : '✗') : '🌡'),
+    h('div', { class: 'crow-main' }, h('div', { class: 'crow-title' }, eq.name), h('div', { class: 'small muted' }, `Grens: ${M.limitText(lim)}`),
+      last ? h('div', { class: 'small' }, badge(last.status === 'ok' ? 'In orde' : 'Afwijking', last.status === 'ok' ? 'ok' : 'bad'), ` ${fmtTemp(last.value)} · ${fmtTime(last.at)}`) : null,
+      label && !(last && last.status === 'ok' && st.state === 'ok') ? h('div', { class: 'small muted' }, label) : null),
+    h('div', { class: 'temp-quick' }, ti, h('span', { class: 'unit' }, '°C'), h('button', { class: 'btn ok small', type: 'button', onclick: go, 'aria-label': 'Meting opslaan' }, '✓'),
+      h('button', { class: 'more', type: 'button', 'aria-label': 'Meer opties', onclick: () => measureSheet({ equipmentId: eq.id, jobId: ctx.jobId, context: ctx.context }) }, '⋯')));
+}
+// Alles in één keer afvinken (ongedaan maken kan per regel)
 export async function bulkOk(tasks, ctx) {
-  if (!tasks.length) return;
-  if (!(await confirmDlg(`Je bevestigt dat je de ${tasks.length} openstaande punten hierboven daadwerkelijk hebt gecontroleerd en dat ze in orde zijn.`, { ok: 'Ja, alles in orde', title: 'Alles in orde?' }))) return;
   for (const t of tasks) await recordTask(t, 'ok', ctx);
-  refresh(); toast('Alles afgevinkt', 'ok');
+  refresh(); toast(`${tasks.length} punten afgevinkt`, 'ok');
 }
 export function equipmentStatusBadge(eq) {
   return badge(M.EQ_STATUS[eq.status] || eq.status, eq.status === 'actief' ? 'ok' : 'muted');

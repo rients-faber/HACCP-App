@@ -53,6 +53,7 @@ async function init() {
     return;
   }
   if (!S.settings) { await save('settings', M.defaultSettings()); }
+  if (S.settings.setupDone && S.settings.tplVersion !== 2) { const { installTasks } = await import('./seed.js'); await installTasks(); }
   window.addEventListener('hashchange', () => { window.scrollTo(0, 0); render(); });
   window.addEventListener('app:refresh', render);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.querySelector('.sheet-back')) render(); });

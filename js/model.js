@@ -74,33 +74,26 @@ export function taskTemplates(a = {}) {
   const T = [];
   let n = 0;
   const t = (title, kind, moment, carts, extra = {}) => T.push({ id: 'tk_' + (extra.key || ++n), title, kind, moment, carts, type: kind === 'controle' ? 'controle' : 'reinigen', method: '', product: '', rinse: false, freqDays: 0, equipmentId: '', enabled: true, note: '', ...extra });
-  // Vooraf
-  t('Kar en werkbladen zijn schoon', 'controle', 'voor', ALLC);
-  t('Binnenkant van de gebruikte kar is schoon', 'controle', 'voor', ALLC);
+  // Vooraf (bewust kort: gebundeld zodat je zo weinig mogelijk hoeft af te vinken)
+  t('Kar, werkbladen en binnenkant van de kar zijn schoon', 'controle', 'voor', ALLC);
   t('Apparaten en hulpmiddelen zijn schoon (koffiemachine, molens, melkkannetjes)', 'controle', 'voor', ['koffie']);
   t('IJsbuis en steekijsschepje zijn schoon', 'controle', 'voor', ['ijs']);
   t('Gamel, pan, tang en hotdogmachine zijn schoon', 'controle', 'voor', ['hotdog']);
+  t('Handen wassen kan: schoon water, zeep en papieren handdoekjes aanwezig', 'controle', 'voor', ALLC);
+  t('Thermometer, allergeneninformatie (bordje) en productinstructies aanwezig', 'controle', 'voor', ALLC);
   t('Producten zijn beschermd tegen vuil en besmetting', 'controle', 'voor', ALLC);
-  t('Voorzieningen om handen te wassen aanwezig (schoon water)', 'controle', 'voor', ALLC);
-  t('Zeep en papieren handdoekjes aanwezig', 'controle', 'voor', ALLC);
-  t('Thermometer beschikbaar en geschikt', 'controle', 'voor', ALLC);
-  t('Allergeneninformatie en bordje bij de kar beschikbaar', 'controle', 'voor', ALLC);
-  t('Koel- of vriesvoorzieningen aanwezig en in orde', 'controle', 'voor', ['koffie', 'ijs']);
-  t('Vervoer van gekoelde of ingevroren producten geregeld', 'controle', 'voor', ['koffie', 'ijs']);
-  t('Productinstructies beschikbaar', 'controle', 'voor', ALLC);
-  // Tijdens
-  t('Werkblad en materialen schoonhouden', 'controle', 'tijdens', ALLC);
-  t('Handhygiëne: handen wassen waar nodig', 'controle', 'tijdens', ALLC);
+  t('Koeling/vriezer in orde en vervoer van gekoelde of ingevroren producten geregeld', 'controle', 'voor', ['koffie', 'ijs']);
+  // Tijdens (temperatuur staat als invoerveld in de lijst)
+  t('Werkblad en materialen schoongehouden, handen gewassen waar nodig', 'controle', 'tijdens', ALLC);
   t('Geopende melk en chocolademelk bewaard volgens het etiket', 'controle', 'tijdens', ['koffie']);
   t('Hotdogs bereid en warmgehouden volgens mijn plan', 'controle', 'tijdens', ['hotdog']);
   // Na afloop
-  t('Werkbladen reinigen', 'schoonmaak', 'na', ALLC);
-  t('Gebruikte hulpmiddelen reinigen (melkkannetjes e.d.)', 'schoonmaak', 'na', ['koffie']);
-  t('Koffiemachine en melkschuimvoorziening reinigen (werkinstructie en fabrikant)', 'schoonmaak', 'na', ['koffie']);
+  t('Werkbladen gereinigd', 'schoonmaak', 'na', ALLC);
+  t('Koffiemachine, melkschuim, melkkannetjes en hulpmiddelen gereinigd (werkinstructie en fabrikant)', 'schoonmaak', 'na', ['koffie']);
   t('Na iedere ijsklus: ijsbuis en steekijsschepje in de afwasmachine reinigen', 'schoonmaak', 'na', ['ijs'], { method: 'In de afwasmachine', key: 'ijs_afwas' });
-  t('Gamel, pan, deksel, tang en hotdogmachine met rollen reinigen', 'schoonmaak', 'na', ['hotdog']);
-  t('Binnenkant van de gebruikte kar controleren en zo nodig reinigen', 'schoonmaak', 'na', ALLC);
-  t('Overgebleven producten beoordelen en bewaren volgens voorschrift en plan', 'controle', 'na', ALLC);
+  t('Gamel, pan, deksel, tang en hotdogmachine met rollen gereinigd', 'schoonmaak', 'na', ['hotdog']);
+  t('Binnenkant van de gebruikte kar gecontroleerd en zo nodig gereinigd', 'schoonmaak', 'na', ALLC);
+  t('Overgebleven producten beoordeeld en bewaard volgens voorschrift en plan', 'controle', 'na', ALLC);
   // Omschakelen
   t('Omschakelschoonmaak: binnenkant van de multifunctionele kar grondig reinigen', 'schoonmaak', 'omschakel', ['ijs', 'hotdog'], { key: 'om1' });
   t('Omschakelschoonmaak: werkblad en gedeelde materialen grondig reinigen', 'schoonmaak', 'omschakel', ['ijs', 'hotdog'], { key: 'om2' });
@@ -152,7 +145,7 @@ export function jobTasks(job, moment) {
 export function taskRecord(taskId, ctx) {
   // laatste registratie van een taak in een context (klus / omschakeling) of zonder context
   const m = recs().filter(r => r.type === 'taak' && r.taskId === taskId && (ctx.jobId ? r.jobId === ctx.jobId : ctx.switchId ? r.switchId === ctx.switchId : true));
-  return lastOf(m);
+  return lastOf(m, 'createdAt');
 }
 export function jobProgress(job) {
   const moments = ['voor', 'tijdens', 'na', 'omschakel'];
@@ -212,7 +205,7 @@ export function periodicStatus(t, now = new Date()) {
   if (!t.enabled) return { state: 'na', label: 'Uitgeschakeld' };
   if (t.carts.length && !t.carts.some(cartActive)) return { state: 'na', label: 'Niet van toepassing: kar nu niet in gebruik' };
   const mine = real(recs().filter(r => r.type === 'taak' && r.taskId === t.id));
-  const last = lastOf(mine);
+  const last = lastOf(mine, 'createdAt');
   const lastOk = lastOf(mine.filter(r => r.status === 'ok'));
   if (lastOk && daysBetween(lastOk.at, now) < t.freqDays && !(last && last.status === 'nok' && last.at > lastOk.at)) {
     return { state: 'ok', last: lastOk, label: 'In orde', next: addDays(dayKey(lastOk.at), t.freqDays) };

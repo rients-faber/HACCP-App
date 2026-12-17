@@ -96,3 +96,17 @@ details{margin:8px 0}summary{cursor:pointer;min-height:44px;display:flex;align-i
  .rep-sec{break-inside:auto}.big-sign h1{font-size:40pt}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+/* Afvinklijst (Excel-gevoel) */
+.crow{display:flex;align-items:center;gap:12px;padding:10px 8px;border-bottom:1px solid var(--line);cursor:pointer;min-height:64px}
+.crow:last-child{border-bottom:0}.crow.ok{background:#f3faf5}.crow.nok{background:#fff3f2}.crow.skip{background:#fffaf0}
+.crow-main{flex:1;min-width:0}.crow-title{font-weight:600;line-height:1.3}.crow.ok .crow-title{color:#2f5f40}
+.cbox{flex:none;width:48px;height:48px;border-radius:12px;border:3px solid #7d8c84;background:#fff;font-size:1.7rem;font-weight:800;line-height:1;display:flex;align-items:center;justify-content:center;cursor:pointer;color:#fff;padding:0}
+.cbox.ok{background:var(--ok);border-color:var(--ok)}.cbox.nok{background:var(--bad);border-color:var(--bad)}.cbox.skip{background:var(--warn);border-color:var(--warn)}
+.crow.temp .cbox{font-size:1.3rem;color:inherit}.crow.temp .cbox.ok,.crow.temp .cbox.nok{color:#fff}
+.more{flex:none;min-width:44px;min-height:44px;border:0;background:transparent;font-size:1.6rem;color:var(--mut);cursor:pointer;border-radius:10px}
+.temp-quick{display:flex;align-items:center;gap:6px;flex:none}.temp-in.mini{width:96px;min-height:48px;font-size:1.25rem;padding:6px}.temp-quick .btn.small{min-width:48px;padding:0}
+.phase-head{display:flex;justify-content:space-between;align-items:center;margin:14px 0 2px}.phase-head h3{margin:0;font-size:1.05rem}
+.quick{margin:10px 0}.quick-btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}.big-tap{min-height:64px;font-size:1.1rem;flex:1 1 200px}
+.job-head{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}.job-head h2{margin-bottom:.1em}
+.attn-item.compact{padding:8px 12px;min-height:44px;margin:5px 0}.attn-item.compact .grow{flex:1}
+@media(max-width:520px){.crow{flex-wrap:wrap}.temp-quick{width:100%;justify-content:flex-end;padding-left:60px}}

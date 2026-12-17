@@ -15,14 +15,23 @@ export async function applySetup(a) {
   const tpl = { koffie: a.owns.koffie, ijs: a.owns.ijs, hotdog: a.owns.hotdog, thuisVriezers: a.thuisVriezers !== false, milk: a.milk, defaults: s.defaults,
     vrKar: a.vrKar, vr1: a.vr1, vr2: a.vr2, loc1: a.loc1, loc2: a.loc2, freqThuis: a.freqThuis, freqSchoon: a.freqSchoon, freqThuisSchoon: a.freqThuisSchoon };
   for (const e of M.eqTemplates(tpl)) await save('equipment', e);
-  for (const t of M.taskTemplates({ freqSchoon: a.freqSchoon, freqThuisSchoon: a.freqThuisSchoon })) await save('tasks', t);
-  // Taken voor apparaten die niet bestaan verwijderen (bijv. thuisvriezers)
-  for (const t of S.tasks.slice()) if (t.equipmentId && !S.equipment.find(e => e.id === t.equipmentId)) await remove('tasks', t.id);
-  for (const t of S.tasks.slice()) if (!t.carts.some(c => c === 'thuis' || c === 'algemeen' || s.owns[c])) await remove('tasks', t.id);
+  await installTasks({ freqSchoon: a.freqSchoon, freqThuisSchoon: a.freqThuisSchoon });
   const cats = { 'Koffie': 'Koffie', 'Houdbare melk': 'Melk', 'Houdbare chocolademelk': 'Chocolademelk', 'Steekijs': 'Steekijs', 'Wafels': 'Wafels', 'Broodjes': 'Broodjes', 'Hotdogs': 'Hotdogs', 'Sauzen': 'Sauzen', 'Toppings': 'Toppings' };
   for (const n of a.suppliers || []) await save('suppliers', { id: uid(), name: n, contact: '', phone: '', email: '', notes: '' });
   for (const n of a.products || []) await save('products', newProduct({ name: n, category: cats[n] || 'Overig' }));
   if (a.example) await addExamples();
+}
+export const TPL_VERSION = 2;
+// Zet de standaardtaken neer (eigen toegevoegde taken blijven staan; eerdere registraties bewaren hun eigen kopie van de tekst).
+export async function installTasks(opts = {}) {
+  const s = S.settings; const owns = s.owns || { koffie: true, ijs: true, hotdog: true };
+  for (const t of S.tasks.filter(t => t.id.startsWith('tk_'))) await remove('tasks', t.id);
+  for (const t of M.taskTemplates(opts)) {
+    if (t.equipmentId && !S.equipment.find(e => e.id === t.equipmentId)) continue;
+    if (!t.carts.some(c => c === 'thuis' || c === 'algemeen' || owns[c])) continue;
+    await save('tasks', t);
+  }
+  s.tplVersion = TPL_VERSION; await save('settings', s);
 }
 export function newProduct(o = {}) {
   return { id: uid(), name: '', brand: '', supplierId: '', category: 'Overig', allergens: M.emptyAllergens(), source: '', checkedOn: '', photoIds: [], crossNote: '', composite: false, components: [], forSale: true,

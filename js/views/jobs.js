@@ -1,7 +1,7 @@
 import { S, save, remove } from '../db.js';
 import * as M from '../model.js';
 import { h, uid, today, fld, inp, sel, badge, callout, openSheet, confirmDlg, toast, fmtDate, fmtDT, fmtTime, weekday, toLocalInput, fromLocalInput } from '../util.js';
-import { taskRow, bulkOk, refresh, measureSheet, deviationSheet, personSelect, detailSheet } from '../ui.js';
+import { taskRow, tempRow, bulkOk, refresh, measureSheet, deviationSheet } from '../ui.js';
 
 const owned = () => M.CARTS.filter(c => S.settings.owns ? S.settings.owns[c.id] : true);
 
@@ -65,26 +65,13 @@ function detail(id) {
   if (c.includes('hotdog')) page.append(hotdogInfo());
   if (c.includes('koffie') && !S.settings.milk.method) page.append(callout('warn', h('b', {}, 'Geopende melk: '), 'je hebt nog niet ingevuld hoe je geopende melk bewaart. ', h('a', { href: '#/instellingen/melk' }, 'Invullen')));
   if (c.includes('koffie') && S.settings.milk.method === 'etiket') page.append(callout('info', 'Geopende melk/chocolademelk bewaar je ongekoeld volgens het etiket. Controleer dat het etiket dat toestaat; anders moet het gekoeld.'));
-  const phases = [['voor', 'Vooraf'], ['tijdens', 'Tijdens'], ['na', 'Na afloop']];
-  if (c.includes('ijs') && c.includes('hotdog')) phases.splice(2, 0, ['omschakel', 'Omschakelen']);
-  for (const [m, label] of phases) {
-    const tasks = M.jobTasks(j, m); const temps = m === 'tijdens' ? M.jobTempEquipment(j) : [];
-    const open = tasks.filter(t => !M.taskRecord(t.id, ctx) && t.kind === 'controle' || false);
-    const openAll = tasks.filter(t => !M.taskRecord(t.id, ctx));
-    const sec = h('section', { class: 'card' }, h('h2', {}, label));
-    if (!tasks.length && !temps.length) sec.append(h('p', { class: 'muted' }, 'Geen taken. Voeg ze toe bij Schoonmaak › Plan.'));
-    for (const e of temps) sec.append(tempRow(e, j));
-    for (const t of tasks) sec.append(taskRow(t, M.taskRecord(t.id, ctx), ctx));
-    if (openAll.length > 1) sec.append(h('button', { class: 'btn small', onclick: () => bulkOk(openAll, ctx) }, `✓ Alle ${openAll.length} openstaande punten in orde`));
-    if (m === 'tijdens') sec.append(h('div', { class: 'row-btns' }, h('button', { class: 'btn small', onclick: () => measureSheet({ jobId: j.id, context: 'klus' }) }, '🌡️ Extra meting'), h('button', { class: 'btn small', onclick: () => deviationSheet(null, { jobId: j.id }) }, '⚠️ Afwijking melden')));
-    page.append(sec);
-  }
+  page.append(jobChecklist(j));
   // Meetresultaten in deze klus
   const mt = M.recs().filter(r => r.type === 'temp' && r.jobId === j.id).sort((a, b) => a.at.localeCompare(b.at));
   if (mt.length) page.append(h('section', { class: 'card' }, h('h2', {}, 'Metingen in deze klus'), mt.map(r => h('div', { class: 'line' }, h('span', {}, `${fmtTime(r.at)} ${r.equipmentName}`), h('span', {}, `${M.fmtTemp ? '' : ''}${String(r.value).replace('.', ',')} °C `, badge(r.status === 'ok' ? 'in orde' : 'afwijking', r.status === 'ok' ? 'ok' : 'bad'))))));
   // Afronden
   const left = [];
-  for (const [m] of phases) for (const t of M.jobTasks(j, m)) { const r = M.taskRecord(t.id, ctx); if (!r) left.push(M.taskTitle(t)); }
+  for (const m of phasesOf(j).map(x => x[0])) for (const t of M.jobTasks(j, m)) { const r = M.taskRecord(t.id, ctx); if (!r) left.push(M.taskTitle(t)); }
   for (const e of M.jobTempEquipment(j)) if (M.tempStatus(e).state !== 'ok') left.push('Temperatuur: ' + e.name);
   const od = S.deviations.filter(d => d.jobId === j.id && d.status === 'open');
   page.append(h('section', { class: 'card' },
@@ -99,18 +86,26 @@ function detail(id) {
   return page;
 }
 
+const phasesOf = j => { const c = j.carts || []; const ph = [['voor', 'Vooraf'], ['tijdens', 'Tijdens'], ['na', 'Na afloop']]; if (c.includes('ijs') && c.includes('hotdog')) ph.splice(2, 0, ['omschakel', 'Omschakelen']); return ph; };
+// De checklist van een klus: één lijst, één tik per regel. Wordt ook op het scherm Vandaag getoond.
+export function jobChecklist(j) {
+  const ctx = { jobId: j.id, ex: j.ex }; const box = h('div', { class: 'checklist' });
+  for (const [m, label] of phasesOf(j)) {
+    const tasks = M.jobTasks(j, m); const temps = m === 'tijdens' ? M.jobTempEquipment(j) : [];
+    if (!tasks.length && !temps.length) continue;
+    const openAll = tasks.filter(t => !M.taskRecord(t.id, ctx));
+    box.append(h('div', { class: 'phase-head' }, h('h3', {}, label), openAll.length > 1 ? h('button', { class: 'btn small', onclick: () => bulkOk(openAll, ctx) }, `✓ Alles (${openAll.length})`) : null));
+    for (const e of temps) box.append(tempRow(e, { jobId: j.id, context: 'klus' }));
+    for (const t of tasks) box.append(taskRow(t, M.taskRecord(t.id, ctx), ctx));
+  }
+  box.append(h('div', { class: 'row-btns' }, h('button', { class: 'btn small', onclick: () => measureSheet({ jobId: j.id, context: 'klus' }) }, '🌡️ Andere meting'), h('button', { class: 'btn small', onclick: () => deviationSheet(null, { jobId: j.id }) }, '⚠️ Afwijking melden')));
+  return box;
+}
+
 function hotdogInfo() {
   const hd = S.settings.hotdog;
   return h('details', { class: 'callout info' }, h('summary', {}, '🌭 Hotdogs: wat geldt er? (aanraden: lees dit even)'),
     h('p', {}, 'De watertemperatuur of de stand van de apparatuur is niet automatisch de kerntemperatuur van de worst.'),
     h('ul', { class: 'plain' }, h('li', {}, h('b', {}, 'Opwarmen: '), hd.opwarmen || h('i', {}, 'nog niet vastgelegd (Instellingen › Hotdogs)')), h('li', {}, h('b', {}, 'Warmhouden (klaar om te serveren): '), hd.warmhouden || h('i', {}, 'nog niet vastgelegd')), h('li', {}, h('b', {}, 'Kort afbakken op de rollen: '), hd.afbakken || h('i', {}, 'nog niet vastgelegd'))),
     h('p', { class: 'small' }, 'Volg het productvoorschrift en je hygiënecode. De startgrens van 60 °C voor warmhouden is een algemeen uitgangspunt, geen vervanging daarvan.'));
-}
-
-function tempRow(e, j) {
-  const st = M.tempStatus(e); const last = st.last && st.last.jobId === j.id ? st.last : M.lastOf(M.real(M.tempRecs(e.id)).filter(r => r.jobId === j.id));
-  return h('div', { class: 'trow ' + (st.state === 'ok' ? 'ok' : st.state === 'afwijking' ? 'bad' : 'todo') },
-    h('div', { class: 'trow-main' }, h('div', { class: 'trow-title' }, '🌡️ ' + e.name), h('div', { class: 'small muted' }, `${M.whatLabel(e.temp.kind)} · grens: ${M.limitText(M.limitsFor(e))}`),
-      last ? h('div', { class: 'small' }, badge(last.status === 'ok' ? 'In orde' : 'Afwijking', last.status === 'ok' ? 'ok' : 'bad'), ` ${String(last.value).replace('.', ',')} °C om ${fmtTime(last.at)} · ${last.by}`) : h('div', { class: 'small' }, badge('Te doen', 'warn'), ' ' + (st.label || ''))),
-    h('div', { class: 'trow-btns' }, h('button', { class: 'btn ' + (last ? 'small' : 'primary'), onclick: () => measureSheet({ equipmentId: e.id, jobId: j.id, context: 'klus' }) }, last ? 'Opnieuw meten' : 'Meten')));
 }
